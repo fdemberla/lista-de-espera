@@ -1,14 +1,20 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState, useCallback } from "react";
+import { useEffect, useMemo, useState, useCallback } from "react";
 import {
   useReactTable,
   getCoreRowModel,
-  flexRender,
   createColumnHelper,
   type PaginationState,
 } from "@tanstack/react-table";
 import * as XLSX from "xlsx";
+import {
+  ArrowDownTrayIcon,
+  MagnifyingGlassIcon,
+  XCircleIcon,
+} from "@heroicons/react/24/outline";
+import Table from "./Table";
+import { BASE_PATH } from "@/lib/basepath";
 
 interface Periodo {
   anio_sesion: number;
@@ -17,6 +23,10 @@ interface Periodo {
 
 interface CentroFormacion {
   centro_formacion: string;
+}
+
+interface AreaFormacion {
+  area_nombre: string;
 }
 
 type Fila = Record<string, unknown>;
@@ -69,10 +79,12 @@ function downloadExcel(rows: Fila[], filename: string) {
 export default function BuscadorPreinscripciones() {
   const [periodos, setPeriodos] = useState<Periodo[]>([]);
   const [centros, setCentros] = useState<CentroFormacion[]>([]);
+  const [areas, setAreas] = useState<AreaFormacion[]>([]);
   const [modalidades, setModalidades] = useState<string[]>([]);
   const [turnos, setTurnos] = useState<string[]>([]);
   const [selectedPeriodo, setSelectedPeriodo] = useState("");
   const [selectedCentros, setSelectedCentros] = useState<string[]>([]);
+  const [selectedAreas, setSelectedAreas] = useState<string[]>([]);
   const [selectedModalidad, setSelectedModalidad] = useState("");
   const [selectedTurno, setSelectedTurno] = useState("");
   const [nombreCurso, setNombreCurso] = useState("");
@@ -96,20 +108,24 @@ export default function BuscadorPreinscripciones() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/sesiones/periodos").then((r) => r.json()),
-      fetch("/api/sesiones/centros").then((r) => r.json()),
-      fetch("/api/sesiones/modalidades").then((r) => r.json()),
-      fetch("/api/sesiones/turnos").then((r) => r.json()),
+      fetch(`${BASE_PATH}/api/sesiones/periodos`).then((r) => r.json()),
+      fetch(`${BASE_PATH}/api/sesiones/centros`).then((r) => r.json()),
+      fetch(`${BASE_PATH}/api/sesiones/areas`).then((r) => r.json()),
+      fetch(`${BASE_PATH}/api/sesiones/modalidades`).then((r) => r.json()),
+      fetch(`${BASE_PATH}/api/sesiones/turnos`).then((r) => r.json()),
     ]).then(
-      ([p, c, m, t]: [
+      ([p, c, a, m, t]: [
         Periodo[],
         CentroFormacion[],
+        AreaFormacion[],
         { modalidad_formacion: string }[],
         { turno: string }[],
       ]) => {
         setPeriodos(p);
         setCentros(c);
         setSelectedCentros(c.map((cf) => cf.centro_formacion));
+        setAreas(a);
+        setSelectedAreas(a.map((af) => af.area_nombre));
         setModalidades(m.map((x) => x.modalidad_formacion));
         setTurnos(t.map((x) => x.turno));
         if (p.length > 0) {
@@ -135,6 +151,20 @@ export default function BuscadorPreinscripciones() {
     }
   };
 
+  const toggleArea = (area: string) => {
+    setSelectedAreas((prev) =>
+      prev.includes(area) ? prev.filter((a) => a !== area) : [...prev, area],
+    );
+  };
+
+  const toggleTodasLasAreas = () => {
+    if (selectedAreas.length === areas.length) {
+      setSelectedAreas([]);
+    } else {
+      setSelectedAreas(areas.map((a) => a.area_nombre));
+    }
+  };
+
   const buildFilterParams = useCallback(() => {
     if (!selectedPeriodo) return null;
     const [anio, periodo] = selectedPeriodo.split("|");
@@ -142,6 +172,10 @@ export default function BuscadorPreinscripciones() {
     const todosSelec = selectedCentros.length === centros.length;
     if (!todosSelec) {
       selectedCentros.forEach((c) => params.append("centro_formacion", c));
+    }
+    const todasAreas = selectedAreas.length === areas.length;
+    if (!todasAreas) {
+      selectedAreas.forEach((a) => params.append("area_nombre", a));
     }
     if (selectedModalidad) params.set("modalidad_formacion", selectedModalidad);
     if (selectedTurno) params.set("turno", selectedTurno);
@@ -151,6 +185,8 @@ export default function BuscadorPreinscripciones() {
     selectedPeriodo,
     selectedCentros,
     centros.length,
+    selectedAreas,
+    areas.length,
     selectedModalidad,
     selectedTurno,
     nombreCurso,
@@ -163,7 +199,7 @@ export default function BuscadorPreinscripciones() {
       try {
         params.set("page", String(pageIndex));
         params.set("pageSize", String(pageSize));
-        const res = await fetch(`/api/preinscripciones?${params}`);
+        const res = await fetch(`${BASE_PATH}/api/preinscripciones?${params}`);
         if (!res.ok) {
           const body = await res.json();
           throw new Error(body.error ?? "Error desconocido");
@@ -205,7 +241,7 @@ export default function BuscadorPreinscripciones() {
     setExporting(true);
     try {
       params.set("export", "true");
-      const res = await fetch(`/api/preinscripciones?${params}`);
+      const res = await fetch(`${BASE_PATH}/api/preinscripciones?${params}`);
       if (!res.ok) throw new Error("Error al exportar");
       const { rows }: { rows: Fila[] } = await res.json();
       if (rows.length === 0) return;
@@ -220,7 +256,7 @@ export default function BuscadorPreinscripciones() {
     const params = buildFilterParams();
     if (!params) return;
     params.set("export_sesion", numeroSesion);
-    const res = await fetch(`/api/preinscripciones?${params}`);
+    const res = await fetch(`${BASE_PATH}/api/preinscripciones?${params}`);
     if (!res.ok) return;
     const { rows }: { rows: Fila[] } = await res.json();
     if (rows.length === 0) return;
@@ -272,20 +308,6 @@ export default function BuscadorPreinscripciones() {
   const columnHelper = createColumnHelper<SessionRow>();
   const columns = useMemo(
     () => [
-      columnHelper.display({
-        id: "_expand",
-        header: "",
-        cell: ({ row }) => {
-          const key = String(row.original.numero_sesion);
-          const isOpen = expandedSessions.has(key);
-          return (
-            <span className="px-1 text-zinc-500 dark:text-zinc-400">
-              {isOpen ? "▾" : "▸"}
-            </span>
-          );
-        },
-        size: 40,
-      }),
       columnHelper.accessor("anio_sesion", {
         header: "Año",
         cell: (info) => String(info.getValue() ?? ""),
@@ -328,8 +350,6 @@ export default function BuscadorPreinscripciones() {
     [],
   );
 
-  const pageCount = Math.ceil(totalSessions / pagination.pageSize);
-
   const toggleSession = useCallback((sessionId: string) => {
     setExpandedSessions((prev) => {
       const next = new Set(prev);
@@ -342,7 +362,7 @@ export default function BuscadorPreinscripciones() {
   const table = useReactTable({
     data: groupedData,
     columns,
-    pageCount,
+    pageCount: Math.ceil(totalSessions / pagination.pageSize),
     state: { pagination },
     onPaginationChange: setPagination,
     getCoreRowModel: getCoreRowModel(),
@@ -351,6 +371,8 @@ export default function BuscadorPreinscripciones() {
 
   const todosSeleccionados =
     centros.length > 0 && selectedCentros.length === centros.length;
+  const todasAreasSeleccionadas =
+    areas.length > 0 && selectedAreas.length === areas.length;
 
   return (
     <div className="flex flex-col gap-6 w-full">
@@ -497,6 +519,49 @@ export default function BuscadorPreinscripciones() {
             </p>
           </div>
 
+          {/* Área de formación */}
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                Área de formación
+              </span>
+              <button
+                type="button"
+                onClick={toggleTodasLasAreas}
+                className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+              >
+                {todasAreasSeleccionadas
+                  ? "Deseleccionar todas"
+                  : "Seleccionar todas"}
+              </button>
+            </div>
+            <div className="max-h-40 overflow-y-auto rounded-lg border border-zinc-200 bg-zinc-50 p-2 dark:border-zinc-700 dark:bg-zinc-800">
+              {areas.length === 0 ? (
+                <p className="py-2 text-center text-xs text-zinc-400">
+                  Cargando…
+                </p>
+              ) : (
+                areas.map((a) => (
+                  <label
+                    key={a.area_nombre}
+                    className="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-zinc-800 hover:bg-zinc-100 dark:text-zinc-200 dark:hover:bg-zinc-700"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedAreas.includes(a.area_nombre)}
+                      onChange={() => toggleArea(a.area_nombre)}
+                      className="accent-blue-600"
+                    />
+                    {a.area_nombre}
+                  </label>
+                ))
+              )}
+            </div>
+            <p className="text-xs text-zinc-400">
+              {selectedAreas.length} de {areas.length} seleccionadas
+            </p>
+          </div>
+
           {/* Buscar por nombre de curso */}
           <div className="flex flex-col gap-1.5 sm:col-span-2 lg:col-span-2">
             <label
@@ -524,19 +589,7 @@ export default function BuscadorPreinscripciones() {
               disabled={exporting || loading}
               className="inline-flex items-center gap-2 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-700 shadow-sm transition hover:bg-zinc-50 focus:outline-none focus:ring-2 focus:ring-blue-500/50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-700"
             >
-              <svg
-                className="h-4 w-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={2}
-                  d="M12 10v6m0 0l-3-3m3 3l3-3M3 17V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"
-                />
-              </svg>
+              <ArrowDownTrayIcon className="h-4 w-4" />
               {exporting ? "Exportando…" : "Exportar todo a Excel"}
             </button>
           )}
@@ -570,7 +623,10 @@ export default function BuscadorPreinscripciones() {
                 Buscando…
               </>
             ) : (
-              "Buscar"
+              <>
+                <MagnifyingGlassIcon className="h-4 w-4" />
+                Buscar
+              </>
             )}
           </button>
         </div>
@@ -585,238 +641,81 @@ export default function BuscadorPreinscripciones() {
             </div>
           ) : data.length === 0 && !loading ? (
             <div className="flex flex-col items-center gap-2 py-16 text-zinc-400">
-              <svg
-                className="h-10 w-10"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  strokeWidth={1.5}
-                  d="M9.75 9.75l4.5 4.5m0-4.5l-4.5 4.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
+              <XCircleIcon className="h-10 w-10" />
               <p className="text-sm">
                 No se encontraron preinscripciones no matriculadas.
               </p>
             </div>
           ) : (
-            <>
-              {/* Header bar */}
-              <div className="flex items-center justify-between border-b border-zinc-200 px-6 py-3 dark:border-zinc-800">
-                <span className="text-sm text-zinc-500 dark:text-zinc-400">
-                  {totalSessions} sesion{totalSessions !== 1 ? "es" : ""} en
-                  total
-                  {loading && " · cargando…"}
-                </span>
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="pageSize"
-                    className="text-xs text-zinc-500 dark:text-zinc-400"
-                  >
-                    Sesiones:
-                  </label>
-                  <select
-                    id="pageSize"
-                    value={pagination.pageSize}
-                    onChange={(e) =>
-                      setPagination({
-                        pageIndex: 0,
-                        pageSize: Number(e.target.value),
-                      })
-                    }
-                    className="rounded border border-zinc-300 bg-white px-2 py-1 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
-                  >
-                    {PAGE_SIZE_OPTIONS.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Session table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    {table.getHeaderGroups().map((hg) => (
-                      <tr
-                        key={hg.id}
-                        className="border-b border-zinc-100 bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-800/60"
-                      >
-                        {hg.headers.map((header) => (
-                          <th
-                            key={header.id}
-                            className="whitespace-nowrap px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
-                            style={{
-                              width: header.id === "_expand" ? 40 : undefined,
-                            }}
-                          >
-                            {flexRender(
-                              header.column.columnDef.header,
-                              header.getContext(),
-                            )}
-                          </th>
-                        ))}
-                      </tr>
-                    ))}
-                  </thead>
-                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                    {table.getRowModel().rows.map((row) => {
-                      const sessionKey = String(row.original.numero_sesion);
-                      const isExpanded = expandedSessions.has(sessionKey);
-                      return (
-                        <Fragment key={sessionKey}>
+            <Table
+              table={table}
+              loading={loading}
+              totalCount={totalSessions}
+              totalLabel={`sesion${totalSessions !== 1 ? "es" : ""} en total`}
+              pageSizeLabel="Sesiones:"
+              pageSizeOptions={PAGE_SIZE_OPTIONS}
+              expandedRows={expandedSessions}
+              getRowKey={(row) => String(row.numero_sesion)}
+              onToggleRow={toggleSession}
+              renderExpandedRow={(session, sessionKey) => (
+                <div className="px-6 py-3">
+                  <div className="mb-2 flex items-center justify-between">
+                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                      {session.userRows.length} inscrito
+                      {session.userRows.length !== 1 ? "s" : ""}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        exportarSesion(sessionKey);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600"
+                    >
+                      <ArrowDownTrayIcon className="h-3.5 w-3.5" />
+                      Exportar sesión {sessionKey}
+                    </button>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="border-b border-zinc-200 dark:border-zinc-700">
+                          {userColumnKeys.map((col) => (
+                            <th
+                              key={col}
+                              className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
+                            >
+                              {col}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-700">
+                        {session.userRows.map((u, i) => (
                           <tr
-                            className="cursor-pointer hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
-                            onClick={() => toggleSession(sessionKey)}
+                            key={i}
+                            className="hover:bg-zinc-100 dark:hover:bg-zinc-700/40"
                           >
-                            {row.getVisibleCells().map((cell) => (
+                            {userColumnKeys.map((col) => (
                               <td
-                                key={cell.id}
-                                className="whitespace-nowrap px-4 py-3 text-zinc-800 dark:text-zinc-200"
+                                key={col}
+                                className="whitespace-nowrap px-3 py-2 text-zinc-700 dark:text-zinc-300"
                               >
-                                {flexRender(
-                                  cell.column.columnDef.cell,
-                                  cell.getContext(),
+                                {u[col] == null ? (
+                                  <span className="text-zinc-400">—</span>
+                                ) : (
+                                  String(u[col])
                                 )}
                               </td>
                             ))}
                           </tr>
-                          {isExpanded && (
-                            <tr key={`${row.id}-detail`}>
-                              <td
-                                colSpan={columns.length}
-                                className="bg-zinc-50 p-0 dark:bg-zinc-800/30"
-                              >
-                                <div className="px-6 py-3">
-                                  <div className="mb-2 flex items-center justify-between">
-                                    <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
-                                      {row.original.userRows.length} inscrito
-                                      {row.original.userRows.length !== 1
-                                        ? "s"
-                                        : ""}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        exportarSesion(sessionKey);
-                                      }}
-                                      className="inline-flex items-center gap-1.5 rounded border border-zinc-300 bg-white px-3 py-1 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-600"
-                                    >
-                                      <svg
-                                        className="h-3.5 w-3.5"
-                                        fill="none"
-                                        stroke="currentColor"
-                                        viewBox="0 0 24 24"
-                                      >
-                                        <path
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                          strokeWidth={2}
-                                          d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"
-                                        />
-                                      </svg>
-                                      Exportar sesión {sessionKey}
-                                    </button>
-                                  </div>
-                                  <div className="overflow-x-auto">
-                                    <table className="w-full text-sm">
-                                      <thead>
-                                        <tr className="border-b border-zinc-200 dark:border-zinc-700">
-                                          {userColumnKeys.map((col) => (
-                                            <th
-                                              key={col}
-                                              className="whitespace-nowrap px-3 py-2 text-left text-xs font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400"
-                                            >
-                                              {col}
-                                            </th>
-                                          ))}
-                                        </tr>
-                                      </thead>
-                                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-700">
-                                        {row.original.userRows.map((u, i) => (
-                                          <tr
-                                            key={i}
-                                            className="hover:bg-zinc-100 dark:hover:bg-zinc-700/40"
-                                          >
-                                            {userColumnKeys.map((col) => (
-                                              <td
-                                                key={col}
-                                                className="whitespace-nowrap px-3 py-2 text-zinc-700 dark:text-zinc-300"
-                                              >
-                                                {u[col] == null ? (
-                                                  <span className="text-zinc-400">
-                                                    —
-                                                  </span>
-                                                ) : (
-                                                  String(u[col])
-                                                )}
-                                              </td>
-                                            ))}
-                                          </tr>
-                                        ))}
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Pagination controls */}
-              {pageCount > 1 && (
-                <div className="flex items-center justify-between border-t border-zinc-200 px-6 py-3 dark:border-zinc-800">
-                  <span className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Página {pagination.pageIndex + 1} de {pageCount}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => table.firstPage()}
-                      disabled={!table.getCanPreviousPage()}
-                      className="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                    >
-                      «
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => table.previousPage()}
-                      disabled={!table.getCanPreviousPage()}
-                      className="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                    >
-                      ‹ Anterior
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => table.nextPage()}
-                      disabled={!table.getCanNextPage()}
-                      className="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                    >
-                      Siguiente ›
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => table.lastPage()}
-                      disabled={!table.getCanNextPage()}
-                      className="rounded px-2 py-1 text-xs text-zinc-600 hover:bg-zinc-100 disabled:opacity-40 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                    >
-                      »
-                    </button>
+                        ))}
+                      </tbody>
+                    </table>
                   </div>
                 </div>
               )}
-            </>
+            />
           )}
         </div>
       )}

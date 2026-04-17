@@ -8,6 +8,7 @@ function buildWhereClause(searchParams: URLSearchParams) {
   const anio = searchParams.get("anio_sesion");
   const periodo = searchParams.get("periodo");
   const centrosParam = searchParams.getAll("centro_formacion");
+  const areasParam = searchParams.getAll("area_nombre");
   const modalidad = searchParams.get("modalidad_formacion");
   const turno = searchParams.get("turno");
   const nombreCurso = searchParams.get("nombre_curso");
@@ -24,6 +25,11 @@ function buildWhereClause(searchParams: URLSearchParams) {
   if (centrosParam.length > 0) {
     params.push(centrosParam);
     whereParts.push(`centro_formacion = ANY($${params.length}::text[])`);
+  }
+
+  if (areasParam.length > 0) {
+    params.push(areasParam);
+    whereParts.push(`area_nombre = ANY($${params.length}::text[])`);
   }
 
   if (modalidad) {
